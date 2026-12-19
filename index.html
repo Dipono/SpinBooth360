@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>SpinBooth 360</title>
+<meta name="claude:search" content="A mobile-first 360 video booth app, similar to Touchpix. Record a spin-booth video with countdown, or upload one, then trim it, add slow motion, apply filters and a caption, and export a shareable clip.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.3.1/umd/react.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.3.1/umd/react-dom.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.9/babel.min.js"></script>
+<style>
+:root{--bg:#f4f4f8;--card:#fff;--ink:#14141c;--mut:#6b6b7b;--acc:#7c3aed;--line:#dcdce6;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0d0d14;--card:#1a1a26;--ink:#f2f2f8;--mut:#9a9ab0;--line:#2c2c3c}}
+:root[data-theme="dark"]{--bg:#0d0d14;--card:#1a1a26;--ink:#f2f2f8;--mut:#9a9ab0;--line:#2c2c3c}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.4 system-ui,-apple-system,Segoe UI,sans-serif}
+.app{max-width:480px;margin:0 auto;padding:14px;display:flex;flex-direction:column;gap:12px}
+h1{font-size:20px;margin:0;display:flex;justify-content:space-between;align-items:center}
+.stage{position:relative;background:#000;border-radius:16px;overflow:hidden;aspect-ratio:9/16;max-height:62vh;margin:0 auto;width:100%}
+.stage video{width:100%;height:100%;object-fit:cover}
+.ov{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:96px;font-weight:700;color:#fff;text-shadow:0 2px 12px #000a;pointer-events:none}
+.cap{position:absolute;left:0;right:0;bottom:8%;text-align:center;color:#fff;font-size:26px;font-weight:700;text-shadow:0 2px 8px #000}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px;display:flex;flex-direction:column;gap:10px}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+label{font-size:13px;color:var(--mut);display:flex;justify-content:space-between;width:100%}
+input[type=range]{width:100%;accent-color:var(--acc)}
+input[type=text]{width:100%;padding:10px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);font-size:16px}
+button,.btn{flex:1;padding:12px;border-radius:12px;border:1px solid var(--line);background:var(--card);color:var(--ink);font-size:15px;font-weight:600;text-align:center;cursor:pointer}
+button.p,.btn.p{background:var(--acc);border-color:var(--acc);color:#fff}
+button.on{outline:2px solid var(--acc)}
+button:disabled{opacity:.5}
+.ring{position:absolute;top:12px;left:12px;right:12px;height:6px;background:#fff3;border-radius:3px}
+.ring i{display:block;height:100%;background:#ef4444;border-radius:3px}
+.note{font-size:12px;color:var(--mut)}
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script type="text/babel">
+const {useState,useRef,useEffect}=React;
+const mime=()=>['video/mp4','video/webm;codecs=vp9','video/webm'].find(t=>window.MediaRecorder&&MediaRecorder.isTypeSupported(t))||'';
+const FILTERS={None:'none',Vivid:'saturate(1.6) contrast(1.1)',Mono:'grayscale(1)',Warm:'sepia(.4) saturate(1.3)',Cool:'hue-rotate(180deg) saturate(.9)'};
+
+function Record({onClip}){
+  const vid=useRef(),stream=useRef(),[err,setErr]=useState(''),[ready,setReady]=useState(false);
+  const [dur,setDur]=useState(8),[count,setCount]=useState(0),[prog,setProg]=useState(0),[rec,setRec]=useState(false);
+  const [facing,setFacing]=useState('environment');
+  const start=async()=>{
+    try{
+      stream.current&&stream.current.getTracks().forEach(t=>t.stop());
+      const s=await navigator.mediaDevices.getUserMedia({video:{facingMode:facing,width:{ideal:1080},height:{ideal:1920}},audio:false});
+      stream.current=s;vid.current.srcObject=s;setReady(true);setErr('');
+    }catch(e){setErr('Camera unavailable here ('+e.name+'). Use "Record / upload video" below to use your phone camera or a file.');}
+  };
+  useEffect(()=>{start();return()=>stream.current&&stream.current.getTracks().forEach(t=>t.stop())},[facing]);
+  const go=async()=>{
+    for(let n=3;n>0;n--){setCount(n);await new Promise(r=>setTimeout(r,1000));}
+    setCount(0);setRec(true);
+    const chunks=[],mr=new MediaRecorder(stream.current,mime()?{mimeType:mime()}:{});
+    mr.ondataavailable=e=>e.data.size&&chunks.push(e.data);
+    mr.onstop=()=>{setRec(false);setProg(0);onClip(new Blob(chunks,{type:mr.mimeType||'video/webm'}));};
+    mr.start();const t0=Date.now();
+    const tick=setInterval(()=>{const p=(Date.now()-t0)/(dur*1000);setProg(Math.min(p,1));if(p>=1){clearInterval(tick);mr.stop();}},100);
+  };
+  const pick=e=>{const f=e.target.files[0];f&&onClip(f);};
+  return <>
+    <div className="stage">
+      <video ref={vid} autoPlay muted playsInline/>
+      {rec&&<div className="ring"><i style={{width:prog*100+'%'}}/></div>}
+      {count>0&&<div className="ov">{count}</div>}
+    </div>
+    {err&&<div className="note">{err}</div>}
+    <div className="card">
+      <label>Spin duration <b>{dur}s</b></label>
+      <input type="range" min="4" max="20" value={dur} disabled={rec} onChange={e=>setDur(+e.target.value)}/>
+      <div className="row">
+        <button className="p" disabled={!ready||rec||count>0} onClick={go}>● Start 360 spin</button>
+        <button disabled={rec} onClick={()=>setFacing(facing==='user'?'environment':'user')}>⟲ Flip</button>
+      </div>
+      <label className="btn" style={{display:'block'}}>Record / upload video
+        <input type="file" accept="video/*" capture="environment" hidden onChange={pick}/>
+      </label>
+    </div>
+  </>;
+}
+
+const DEF=[{m:'slow',a:20,b:30},{m:'reverse',a:50,b:70},{m:'slow',a:70,b:80}];
+const COL={slow:'#f59e0b',reverse:'#ef4444'};
+const zoneAt=(fx,p)=>fx.find(z=>p>=z.a/100&&p<z.b/100);
+// Shared playback engine: normal / slow via playbackRate, reverse via stepped seeking
+function advance(v,S,dt){
+  if(!S.rev){
+    const t=v.currentTime,z=zoneAt(S.fx,t/S.d);
+    if(z&&z.m==='reverse'){S.rev=true;S.z=z;S.t=z.b/100*S.d;v.pause();v.currentTime=S.t;return;}
+    v.playbackRate=Math.max(0.0625,Math.min(16,z?S.rate*S.speed:S.speed));
+    if(v.paused&&!v.ended)v.play();
+    if(t>=S.d-.05)return 'end';
+  }else{
+    S.t-=dt*S.speed;
+    if(S.t<=S.z.a/100*S.d){S.rev=false;v.currentTime=S.z.b/100*S.d;v.play();return;}
+    v.currentTime=S.t;
+  }
+}
+function Edit({blob,onBack}){
+  const vid=useRef(),url=useRef(URL.createObjectURL(blob)).current;
+  const [d,setD]=useState(0),[speed,setSpeed]=useState(1),[rate,setRate]=useState(0.3),[fx,setFx]=useState(DEF);
+  const [filter,setFilter]=useState('None'),[text,setText]=useState(''),[busy,setBusy]=useState(false),[out,setOut]=useState(null);
+  const S=useRef({rev:false,t:0}).current;S.d=d;S.fx=fx;S.speed=speed;S.rate=rate;
+  useEffect(()=>{
+    let raf,last=performance.now();const v=vid.current;
+    const loop=n=>{const dt=(n-last)/1000;last=n;
+      if(S.d&&advance(v,S,dt)==='end'){S.rev=false;v.currentTime=0;v.play();}
+      raf=requestAnimationFrame(loop);};
+    raf=requestAnimationFrame(loop);return()=>cancelAnimationFrame(raf);
+  },[]);
+  const meta=()=>{const v=vid.current;
+    if(!isFinite(v.duration)){v.currentTime=1e6;v.onseeked=()=>{v.onseeked=null;setD(v.duration);v.currentTime=0;v.play();};}
+    else{setD(v.duration);v.play();}};
+  const upd=(i,k,val)=>setFx(fx.map((z,j)=>j===i?{...z,[k]:Math.max(0,Math.min(100,+val||0))}:z));
+  const exp=async()=>{
+    setBusy(true);setOut(null);
+    const v=document.createElement('video');v.src=url;v.muted=true;v.playsInline=true;
+    await new Promise(r=>{v.onloadeddata=r;});
+    const c=document.createElement('canvas');c.width=v.videoWidth||720;c.height=v.videoHeight||1280;
+    const x=c.getContext('2d'),E={rev:false,t:0,d:S.d,fx:S.fx,speed:S.speed,rate:S.rate};
+    v.currentTime=0;await new Promise(r=>{v.onseeked=r;});
+    const mr=new MediaRecorder(c.captureStream(30),mime()?{mimeType:mime()}:{}),ch=[];
+    mr.ondataavailable=e=>e.data.size&&ch.push(e.data);
+    const done=new Promise(r=>{mr.onstop=r;});
+    mr.start();v.play();let last=performance.now();
+    for(;;){
+      const n=performance.now(),dt=(n-last)/1000;last=n;
+      if(advance(v,E,dt)==='end'||v.ended)break;
+      if(E.rev)await new Promise(r=>{v.onseeked=r;setTimeout(r,100);});
+      x.filter=FILTERS[filter];x.drawImage(v,0,0,c.width,c.height);x.filter='none';
+      if(text){x.font='bold '+c.width*.07+'px system-ui';x.textAlign='center';x.fillStyle='#fff';x.shadowColor='#000';x.shadowBlur=10;x.fillText(text,c.width/2,c.height*.9);x.shadowBlur=0;}
+      await new Promise(r=>requestAnimationFrame(r));
+    }
+    v.pause();mr.stop();await done;
+    const o=new Blob(ch,{type:mr.mimeType});setOut({url:URL.createObjectURL(o),blob:o,ext:o.type.includes('mp4')?'mp4':'webm'});setBusy(false);
+  };
+  const share=async()=>{const f=new File([out.blob],'spin360.'+out.ext,{type:out.blob.type});
+    try{navigator.canShare&&navigator.canShare({files:[f]})?await navigator.share({files:[f]}):alert('Press and hold the video to save it.');}catch(e){}};
+  return <>
+    <div className="stage">
+      <video ref={vid} src={url} muted playsInline onLoadedMetadata={meta} style={{filter:FILTERS[filter]}}/>
+      {text&&<div className="cap">{text}</div>}
+    </div>
+    <div className="card">
+      <label>Timeline (0–100% of the video)<span>normal · <b style={{color:COL.slow}}>slow</b> · <b style={{color:COL.reverse}}>reverse</b></span></label>
+      <div style={{position:'relative',height:14,borderRadius:7,background:'var(--line)',overflow:'hidden'}}>
+        {fx.map((z,i)=><i key={i} style={{position:'absolute',top:0,bottom:0,left:z.a+'%',width:Math.max(0,z.b-z.a)+'%',background:COL[z.m]}}/>)}
+      </div>
+      {fx.map((z,i)=><div className="row" key={i}>
+        <b style={{width:76,color:COL[z.m]}}>{z.m==='slow'?'Slow-mo':'Reverse'}</b>
+        <input type="number" inputMode="numeric" value={z.a} onChange={e=>upd(i,'a',e.target.value)} style={{width:64,padding:8}}/>%
+        <span>to</span>
+        <input type="number" inputMode="numeric" value={z.b} onChange={e=>upd(i,'b',e.target.value)} style={{width:64,padding:8}}/>%
+      </div>)}
+      <div className="note">Everything outside these ranges plays at normal speed. Reverse plays that part of the spin backward.</div>
+      <label>Slow-motion speed</label>
+      <div className="row">{[.5,.3,.25,.125].map(r=><button key={r} className={rate===r?'on':''} onClick={()=>setRate(r)}>{r}x</button>)}</div>
+      <label>Overall speed <b>{speed}x</b></label>
+      <input type="range" min=".5" max="2" step=".25" value={speed} onChange={e=>setSpeed(+e.target.value)}/>
+    </div>
+    <div className="card">
+      <div className="row">{Object.keys(FILTERS).map(f=><button key={f} className={filter===f?'on':''} onClick={()=>setFilter(f)}>{f}</button>)}</div>
+      <input type="text" placeholder="Caption (e.g. Sarah's 30th 🎉)" value={text} onChange={e=>setText(e.target.value)}/>
+    </div>
+    <div className="row"><button onClick={onBack}>← Retake</button><button className="p" disabled={busy||!d} onClick={exp}>{busy?'Rendering…':'Export'}</button></div>
+    {busy&&<div className="note">Rendering plays the clip in real time. Keep this tab open.</div>}
+    {out&&<div className="card"><video src={out.url} controls playsInline loop style={{width:'100%',borderRadius:10}}/>
+      <div className="row"><button className="p" onClick={share}>Share / Save</button></div>
+      <div className="note">If sharing isn't available, press and hold the video to save it.</div></div>}
+  </>;
+}
+
+function App(){
+  const [clip,setClip]=useState(null);
+  return <div className="app">
+    <h1>🎬 SpinBooth 360 <span className="note">{clip?'Edit':'Record'}</span></h1>
+    {clip?<Edit blob={clip} onBack={()=>setClip(null)}/>:<Record onClip={setClip}/>}
+  </div>;
+}
+ReactDOM.createRoot(document.getElementById('root')).render(<App/>);
+</script>
+</body>
+</html>
